@@ -8,7 +8,8 @@ strength 계산(가정, 정교한 점수 대신 근거 구분만):
   e = 서로 다른 이벤트(event_id) 수, s = 서로 다른 소스 수
   base = 1 - 0.5^e                      # 같은 이벤트의 사진 여러 장은 1번으로 센다(리뷰 3.3 Independence)
   + 0.1 * (s - 1)                        # 갤러리·메모·스크랩에 걸쳐 나오면 가산(Diversity)
-  user_stated 가 있으면 최소 0.6          # 메모에 직접 적은 것(Intentionality)
+  + 0.1 if 메모·스크린샷 근거가 있으면     # 일부러 적거나 저장한 것(Intentionality, 가정)
+  user_stated 가 있으면 최소 0.6          # 메모·스크린샷에 직접 쓴 것
   교차 맥락 가설은 피드백 전까지 최대 0.7 # 추론이 사실로 굳지 않게
   피드백 correct 면 최소 0.9, wrong 이면 status=contradicted (Explicit Feedback)
   Recency 는 last_seen 만 기록하고 점수에는 넣지 않는다(3일 실험이라 감쇠가 의미 없다고 가정).
@@ -19,6 +20,8 @@ import json
 import sqlite3
 import time
 from pathlib import Path
+
+from schemas import INTENTIONAL_SOURCES
 
 DDL = """
 CREATE TABLE IF NOT EXISTS context (id TEXT PRIMARY KEY, stage INTEGER, source TEXT, event_id TEXT, record TEXT);
@@ -90,6 +93,8 @@ class Memory:
         fb = [r[0] for r in rows if r[0] in ("correct", "wrong")]
         origin, status = self.db.execute("SELECT origin, status FROM memory_item WHERE id=?", (mid,)).fetchone()
         st = (1 - 0.5 ** len(events)) + 0.1 * max(0, len(sources) - 1)
+        if sources & INTENTIONAL_SOURCES:
+            st += 0.1
         if stated:
             st = max(st, 0.6)
         if origin == "cross_context" and "correct" not in fb:

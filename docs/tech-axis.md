@@ -5,7 +5,7 @@
 - **전제한 제품 정의:** Agentic Tamagotchi, "내 일상을 먹고 자라며 나를 위해 활동하는 에이전트" (12/4 회의·PDF 제안 기준, 확정 아님)
 - **기준 문서:** [feeding-experiment-design.md](feeding-experiment-design.md)(원 설계), [design-review-2026-12-07.md](design-review-2026-12-07.md)(시헌 님 리뷰)
 - **ACE·PDE:** 쓰지 않는다. 이 실험의 모든 인풋은 사용자가 직접 고르고 먹이는 데이터다.
-- **상태 표기:** 이 문서의 "구현됨"은 앱이 아니라 이 저장소의 실험 스크립트 기준이다. 실제 모델로는 아직 한 번도 돌리지 않았으므로(아래 3장), 결과 품질은 전부 "피지빌리티 확인 중"이다.
+- **상태 표기:** 이 문서의 "구현됨"은 앱이 아니라 이 저장소의 실험 스크립트 기준이다. 이미지 입력 경로는 합성 이미지로 확인했지만(12/7) 실제 사용자 데이터로는 아직 돌리지 않았으므로, 결과 품질은 전부 "피지빌리티 확인 중"이다.
 
 ## 1. 기술축
 
@@ -15,8 +15,8 @@
 | --- | --- | --- | --- | --- |
 | 데이터 준비 | 갤러리 사진·스크린샷(JPEG/PNG), 메모(.txt) | 긴 변 1600px 재인코딩으로 EXIF·GPS 제거, 시각 보정(EXIF → 사이드카 → 파일 시각) | 구현됨 `exp/prepare.py` | 해당 없음 (로컬) |
 | 동일 이벤트 묶기 | 사진 촬영 시각, 좌표(로컬에서만 사용) | 3시간·1km 이내 사진을 한 이벤트로 묶음 (가정) | 구현됨 `prepare.assign_events` | 해당 없음 (로컬) |
-| 멀티모달 추출 | 준비된 항목 1개 | observed / user_stated / inferred claim + evidence + confidence | 구현됨 `run.py extract` | 피지빌리티 확인 중 (이미지 입력 경로 미검증) |
-| 스키마 규칙 강제 | 추출 결과 | user_stated는 메모만, preference·intent·relationship은 observed 금지, observed는 0.8 이상 (모두 가정). 고친 내역은 `errors.md` | 구현됨 `run.validate` | 해당 없음 (로컬) |
+| 멀티모달 추출 | 준비된 항목 1개 | observed / user_stated / inferred claim + evidence + confidence | 구현됨 `run.py extract` | 이미지+구조화 출력 경로 확인됨(합성 이미지), 실데이터 품질은 피지빌리티 확인 중 |
+| 스키마 규칙 강제 | 추출 결과 | user_stated는 메모와 스크린샷 속 본인이 쓴 글만, preference·intent·relationship은 observed 금지, observed는 0.8 이상 (모두 가정). 고친 내역은 `errors.md` | 구현됨 `run.validate` | 해당 없음 (로컬) |
 | 교차 맥락 이해 | Stage까지의 레코드 전체 + 메모리 | 서로 다른 레코드 2개 이상을 잇는 관계와 가설. 같은 이벤트끼리만 이은 것은 버림 | 구현됨 `run.py crosscontext` | 피지빌리티 확인 중 |
 
 ### 1.2 컨텍스트 엔진 ↔ 에이전트 엔진 경계: 메모리
@@ -24,7 +24,7 @@
 | 기술 요소 | 하는 일 | 코드 | 실제 모델 확인 |
 | --- | --- | --- | --- |
 | User Context Memory | `memory_item`·`memory_evidence`(SQLite). claim마다 new / reinforce / contradict / ignore를 LLM이 고르고 코드가 적용 | 구현됨 `exp/memory.py` | 판단 품질은 피지빌리티 확인 중 |
-| 강도 계산 | 독립 이벤트 수, 소스 다양성, 사용자 진술, 피드백으로 계산 (공식은 가정, `memory.py` 상단) | 구현됨 | 해당 없음 |
+| 강도 계산 | 독립 이벤트 수, 소스 다양성, 의도성(메모·스크린샷 근거 +0.1), 사용자 진술, 피드백으로 계산 (공식은 가정, `memory.py` 상단) | 구현됨 | 해당 없음 |
 | 변경 이력 | 상충 시 지우지 않고 `status=contradicted` + `memory_history` | 구현됨 | 해당 없음 |
 | Agent Activity Memory | 활동 결과를 `activity` 테이블에 따로 저장. User Context Memory의 근거로는 쓰지 않음 | 구현됨 | 해당 없음 |
 | User Feedback | 맞음·틀림 표시를 근거로 기록, 틀림은 contradicted | 구현됨 `run.py feedback` | 해당 없음 |
@@ -44,7 +44,7 @@
 
 | 기술 요소 | 내용 | 상태 |
 | --- | --- | --- |
-| 모델 호출 | claude CLI `-p --input-format stream-json` + `--json-schema`. 빈 임시 폴더에서 실행하고 시스템 프롬프트 교체, MCP·세션 저장 끔 (`exp/llm.py`) | 구현됨, 실제 호출은 막힘(3장) |
+| 모델 호출 | claude CLI `-p --input-format stream-json` + `--json-schema`. 빈 임시 폴더에서 실행하고 시스템 프롬프트 교체, MCP·세션 저장 끔 (`exp/llm.py`) | 구현됨, 합성 이미지로 확인(claude-opus-5-5, 1회 약 17초·CLI 표시 비용 $0.06) |
 | 비교 조건 | A 없음 / B 원본 일괄 / C 구조화 레코드 일괄 / P 순차 누적. 프롬프트는 같고 [나에 대해 알고 있는 것]만 다름 | 구현됨 |
 | 기록 | `calls.jsonl`(이미지는 경로로만), `context.jsonl`, `activities.csv`, `errors.md`, `stats`(호출 수·시간·비용·실제 모델 id) | 구현됨 |
 | 평가표 | 조건을 가린 `eval_activities.csv` + 키 파일, `eval_context.csv`, `eval_cross.csv` | 구현됨 |
@@ -64,6 +64,21 @@
 | 메모 | 0개 | |
 | 기존 도구 | `tools/`(통계·이벤트 집계 스크립트), `sheets/`(썸네일 시트) | 이 실험 전에 만들어져 있던 것. 손대지 않음 |
 
+### 2.1 실제로 쓰는 표본 (12/7 결정)
+
+시헌 님이 "있는 것으로만" 하라고 했고, 스크린샷이 메모 역할도 한다고 보았다. 그래서 메모 없이 Takeout의 사진·스크린샷만 쓴다.
+
+| 항목 | 규칙 (모두 가정, `exp/select.py`, seed 2026) |
+| --- | --- |
+| 고르는 방법 | 이미지를 열지 않고 파일명·시각·인물 태그만 봄 |
+| 갤러리 12장 | 인물 태그 0, 카메라 파일명만. 1~11월 달마다 1장 + 10월 같은 날 1장 |
+| 스크린샷 12장 | 인물 태그 0. 1~12월 달마다 1장 |
+| Stage | 1~6월 12개 → Stage 1, 7~12월 12개 → Stage 2. 원 설계의 "사진·메모 → 스크랩" 순서 대신 시간순으로 먹임 |
+| 스크린샷의 역할 | 일부러 저장한 기록으로 보고 의도성 근거로 센다. 본인이 쓴 글(메모 앱 화면, 검색어 등)은 user_stated |
+| 확인 | `samples/review_sheet.jpg`(로컬)로 실험자가 보고 뺄 것을 고른다 |
+
+같은 이벤트 확인용으로 고른 10/31 사진 2장은 2시간 간격이지만 1km 넘게 떨어져 있어 다른 이벤트로 묶였다. 그래서 이 표본에서는 중복 근거 처리가 실제로 작동하는지 드러나지 않을 수 있다.
+
 ### 설계 대비 부족한 데이터
 
 | 소스 | 설계 | 지금 | 부족한 점 |
@@ -78,8 +93,8 @@
 
 | 항목 | 상태 | 내용 |
 | --- | --- | --- |
-| 이미지 입력 경로 (T02) | 막힘 | 합성 이미지로 `tools/probe_image_input.py`를 돌렸으나 claude CLI가 "로그인 기간 만료" 오류로 응답하지 않았다. `claude auth login` 후 다시 돌리면 된다. 대체 경로인 API 직접 호출은 API 키가 없고 `anthropic` 패키지도 설치돼 있지 않다 |
-| 이미지 + 구조화 출력 동시 지원 | 미확인 | 위와 같은 이유로 확인하지 못했다 |
+| 이미지 입력 경로 (T02) | 확인됨 | 처음에는 CLI 로그인 만료로 막혔고, 재로그인 후 합성 이미지로 base64 이미지 블록 + `--json-schema` 구조화 출력이 동작함을 확인했다(12/7). 시스템 프롬프트를 바꾸지 않은 첫 확인 호출은 CLI 표시 비용이 $4.6로 컸고, `--system-prompt`로 교체한 실험 래퍼는 $0.06였다 |
+| 이미지 + 구조화 출력 동시 지원 | 확인됨 | 위와 같음 |
 | `-p` 모드 WebSearch | 미확인 | `--allowedTools WebSearch`로 열어 두었다. 안 되면 결과에 `used_web=false`로 남는다 |
 | 외부 모델 전송 | 확인 필요 | 사진·메모가 claude CLI를 통해 Anthropic으로 간다. 보내기 전에 dry-run(`PLAYCE_EXP_DRY_RUN=1`) 목록으로 확인받는다 |
 | 저장소 공개 범위 | 확인 필요 | Playce_experiment는 public이다. 사진·메모·추출 결과·메모리는 `.gitignore`로 막았지만, 설계·리뷰 문서에도 내부 과제 정보가 있다 |
@@ -114,7 +129,7 @@
 | 3.3 Frequency | 반영 | `support_count` |
 | 3.3 Diversity | 반영 | `source_count`, 소스당 +0.1 (가정) |
 | 3.3 Independence | 반영 | `event_id`, `independent_events` |
-| 3.3 Intentionality | 부분 | 메모 진술은 user_stated로 최소 0.6. 스크랩의 "의도적 저장"은 점수에 따로 넣지 않음 |
+| 3.3 Intentionality | 반영 | 메모·스크린샷 근거가 있으면 +0.1, 본인이 쓴 글은 user_stated로 최소 0.6 (가정) |
 | 3.3 Recency | 부분 | `last_seen` 기록만 |
 | 3.3 Explicit Feedback | 반영 | `feedback` |
 | 3.3 변경 이력 유지 | 반영 | `memory_history`, contradicted 상태 |
@@ -131,8 +146,8 @@
 
 | ID | 상태 |
 | --- | --- |
-| T01 데이터 확보 | 진행 중: 사진·스크린샷은 Takeout에 있음, 고르기와 메모가 필요 |
-| T02 이미지 입력 경로 | 막힘: claude CLI 로그인 만료 |
+| T01 데이터 확보 | 표본 확정: 메타데이터로 사진 12·스크린샷 12 선택, 메모 없음(2.1) |
+| T02 이미지 입력 경로 | 확인됨 (합성 이미지) |
 | T03 추출 | 스크립트 구현됨, 실데이터 미실행 |
 | T04 교차 맥락 | 스크립트 구현됨, 실데이터 미실행 |
 | T05 메모리 업데이트 | 스크립트 구현됨, 실데이터 미실행 |

@@ -4,7 +4,8 @@ id·source·sample_ref·timestamp 는 코드가 채우고, 모델은 summary 와
 CLAIM_TYPES = ["entity", "experience", "interest", "preference", "intent", "relationship"]
 CLAIM_KINDS = ["observed", "user_stated", "inferred"]  # 리뷰 3.3: 사용자 진술을 추론과 분리
 NOT_OBSERVED = {"preference", "intent", "relationship"}  # 가정: 이 셋은 observed 불가. 메모에 직접 적혀 있으면 user_stated, 아니면 inferred
-USER_STATED_SOURCES = {"note"}  # 가정: user_stated 는 메모에서만. 스크랩은 '의도적으로 저장한 것'이지만 진술은 아니라 inferred
+USER_STATED_SOURCES = {"note", "scrap"}  # 가정: 메모, 그리고 스크린샷 속 '사용자가 직접 쓴' 글(메모 앱·검색어·직접 입력)만 user_stated
+INTENTIONAL_SOURCES = {"note", "scrap"}  # 가정: 사용자가 일부러 적거나 저장한 소스. 갤러리 사진은 기록이라 제외
 OBSERVED_MIN_CONF = 0.8  # 가정: observed 는 0.8 이상만
 ACTIVITY_TYPES = ["explore", "connect", "generate", "suggest"]
 CAPABILITIES = ["context_discovery", "context_extension", "context_fusion", "context_seeking", "activity_continuity"]  # 리뷰 3.4

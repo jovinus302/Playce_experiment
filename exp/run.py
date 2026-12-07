@@ -42,7 +42,9 @@ SOURCE_LABEL = {"gallery": "갤러리 사진", "note": "메모", "scrap": "스�
 EXTRACT_PROMPT = """사용자가 에이전트에게 직접 먹인 {label} 1개다. 이 항목에서 사용자에 대해 알 수 있는 것을 claim으로 뽑아라.
 - kind:
   observed = 이미지에 보이거나 글에 적힌 사실(무엇이 있었다, 무엇을 했다).
-  user_stated = 사용자가 직접 표현한 선호·관심·계획·의도(메모에 '하고 싶다', '좋다'처럼 적힌 것). 메모에만 쓴다.
+  user_stated = 사용자가 직접 쓴 글에 표현된 선호·관심·계획·의도('하고 싶다', '좋다'처럼). 메모, 그리고 스크린샷 중
+    사용자 본인이 쓴 글(메모 앱 화면, 직접 입력한 검색어·할 일 등)에만 쓴다. 남이 쓴 게시물·기사·상품 설명은 user_stated 가 아니다.
+  스크린샷은 사용자가 일부러 저장한 것이다. 저장한 내용이 남의 것이면 '이걸 저장했다'는 사실은 observed, 그로부터의 관심·취향은 inferred.
   inferred = 관찰 사실로부터 네가 추론한 것.
 - type: entity, experience, interest, preference, intent, relationship. preference·intent·relationship 은 observed 로 쓰지 않는다.
 - observed 의 confidence 는 0.8 이상일 때만 observed 로 적고, 그보다 불확실하면 inferred 로 적는다.
@@ -159,14 +161,20 @@ def mem_view(items: list[dict]) -> str:
 
 
 # ---------------- Step 1 + 3 ----------------
+def stage_of(it: dict) -> int:
+    """매니페스트에 stage 열이 있으면 그것을, 없으면 소스로 정한다(설계: 사진·메모=1, 스크랩=2)."""
+    if str(it.get("stage") or "").strip():
+        return int(it["stage"])
+    return next(st for st, srcs in STAGE_SOURCES.items() if it["source"] in srcs)
+
+
 def cmd_extract(a) -> None:
     P = paths(a.run)
     mem = Memory(P["db"])
     if a.stage == 1 and not (P["snap"] / "stage0.json").exists():
         mem.snapshot(0, P["snap"])
-    items = [it for it in load_items(Path(a.samples)) if it["source"] in STAGE_SOURCES[a.stage]]
-    order = {s: k for k, s in enumerate(STAGE_SOURCES[a.stage])}
-    items.sort(key=lambda it: (order[it["source"]], it["timestamp"]))
+    items = [it for it in load_items(Path(a.samples)) if stage_of(it) == a.stage]
+    items.sort(key=lambda it: it["timestamp"])  # 가정: 한 Stage 안에서는 촬영·저장 시각 순서로 먹인다
     print(f"Stage {a.stage}: {len(items)}개를 순서대로 먹인다.")
     for n, it in enumerate(items, 1):
         rid = f"ctx_{it['source']}_{it['id']}"
@@ -236,10 +244,9 @@ def context_for(a, P, mem: Memory) -> tuple[list[dict], str]:
     """조건별로 달라지는 것은 [나에 대해 알고 있는 것] 한 곳뿐이다(리뷰 3.1)."""
     if a.condition == "A":
         return [], "(없음)"
-    sources = [s for st in range(1, min(a.stage, 2) + 1) for s in STAGE_SOURCES[st]]
-    if a.condition == "B":  # 원본 일괄
-        items = [it for it in load_items(Path(a.samples)) if it["source"] in sources]
-        items.sort(key=lambda it: (sources.index(it["source"]), it["timestamp"]))
+    if a.condition == "B":  # 원본 일괄: P 와 같은 범위(Stage ≤ a.stage)의 원본
+        items = [it for it in load_items(Path(a.samples)) if stage_of(it) <= min(a.stage, 2)]
+        items.sort(key=lambda it: it["timestamp"])
         return [b for it in items for b in item_blocks(it)], f"(위에 원본 {len(items)}개를 그대로 붙였다. 항목 id는 대괄호 안의 값이다.)"
     if a.condition == "C":  # 같은 추출 결과를 누적·교차 없이 일괄
         recs = mem.contexts(min(a.stage, 2))

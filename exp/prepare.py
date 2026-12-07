@@ -176,7 +176,7 @@ def prepare(manifest: str, out: str) -> None:
                 ts = datetime.fromtimestamp(src.stat().st_mtime).astimezone().isoformat()
                 kind = "file_mtime"  # 가정: 메모 작성 시각을 모를 때 파일 수정 시각으로 대신
             resolved.append({"id": r["id"], "source": r["source"], "item": str(dst), "timestamp": ts,
-                             "timestamp_kind": kind, "note": r.get("note", ""),
+                             "timestamp_kind": kind, "note": r.get("note", ""), "stage": (r.get("stage") or "").strip(),
                              "_gps": gps(src) if r["source"] == "gallery" else None})
             print("준비:", r["id"], r["source"], ts)
     assign_events(resolved)
