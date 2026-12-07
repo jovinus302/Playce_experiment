@@ -1,0 +1,13 @@
+# 이 저장소는 public이다. 사용자 사진·메모·추출 결과·메모리는 개인정보라서 절대 커밋하지 않는다.
+samples/
+runs/
+*.db
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.webp
+*.txt
+!requirements.txt
+__pycache__/
+.venv/
