@@ -76,12 +76,13 @@ def calls_count(k):
 
 llm.call = fake
 run.llm.call = fake
-A = lambda **kw: Namespace(**{"run": "t", "samples": "samples", "stage": 0, "condition": None, "runs": 2, "continuity": False, "file": None, **kw})  # noqa: E731
+A = lambda **kw: Namespace(**{"run": "t", "samples": "samples", "stage": 0, "condition": None, "runs": 2, "continuity": False, "file": None, "workers": 2, **kw})  # noqa: E731
 Path("runs/t").mkdir(parents=True)
 run.cmd_extract(A(stage=1))
 run.cmd_crosscontext(A(stage=1))
 run.cmd_extract(A(stage=2))
 run.cmd_crosscontext(A(stage=2))
+run.B_MAX_IMAGES = 2  # B 시트 묶기 경로도 확인
 for cond, st in [("A", 0), ("B", 2), ("C", 2), ("P", 2)]:
     run.cmd_activities(A(condition=cond, stage=st))
 run.cmd_activities(A(condition="P", stage=2, continuity=True, runs=1))

@@ -168,44 +168,67 @@ def stage_of(it: dict) -> int:
     return next(st for st, srcs in STAGE_SOURCES.items() if it["source"] in srcs)
 
 
+def extract_one(it: dict, P: dict) -> dict | None:
+    rid = f"ctx_{it['source']}_{it['id']}"
+    try:
+        r = llm.call(item_blocks(it) + [llm.text(EXTRACT_PROMPT.format(label=SOURCE_LABEL[it["source"]], timestamp=it["timestamp"]))],
+                     CONTEXT_RECORD, log=P["calls"], tag=f"extract:{it['id']}")
+    except llm.LLMError as e:
+        note_error(P, f"추출 실패 {it['id']}: {e}")
+        return None
+    if r.get("dry_run"):
+        return None
+    return {"id": rid, "source": it["source"], "sample_ref": it["id"], "event_id": it["event_id"],
+            "timestamp": it["timestamp"], "timestamp_kind": it["timestamp_kind"], **r["structured"]}
+
+
 def cmd_extract(a) -> None:
+    """추출은 항목끼리 독립이라 병렬로(--workers), 메모리 업데이트는 시각 순서대로 하나씩 한다.
+    context.jsonl 을 캐시로 써서 중간에 멈춰도 이어서 돌릴 수 있다."""
+    from concurrent.futures import ThreadPoolExecutor
     P = paths(a.run)
+    P["root"].mkdir(parents=True, exist_ok=True)
     mem = Memory(P["db"])
     if a.stage == 1 and not (P["snap"] / "stage0.json").exists():
         mem.snapshot(0, P["snap"])
     items = [it for it in load_items(Path(a.samples)) if stage_of(it) == a.stage]
     items.sort(key=lambda it: it["timestamp"])  # 가정: 한 Stage 안에서는 촬영·저장 시각 순서로 먹인다
-    print(f"Stage {a.stage}: {len(items)}개를 순서대로 먹인다.")
+    cache = {}
+    if P["ctx"].exists():
+        for line in P["ctx"].open(encoding="utf-8"):
+            rec = json.loads(line)
+            cache[rec["sample_ref"]] = rec
+    todo = [it for it in items if it["id"] not in cache]
+    print(f"Stage {a.stage}: {len(items)}개, 추출할 것 {len(todo)}개 (병렬 {a.workers})")
+    with ThreadPoolExecutor(a.workers) as ex, P["ctx"].open("a", encoding="utf-8") as fh:
+        for k, rec in enumerate(ex.map(lambda it: extract_one(it, P), todo), 1):
+            if rec:
+                for fx in validate(rec):
+                    note_error(P, "스키마 규칙 보정: " + fx)
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                fh.flush()
+                cache[rec["sample_ref"]] = rec
+                print(f"  추출 {k}/{len(todo)} {rec['sample_ref']}: claim {len(rec['claims'])}개")
+    if llm.DRY_RUN:
+        return
+    applied = {r["id"] for r in mem.contexts(9)}
     for n, it in enumerate(items, 1):
-        rid = f"ctx_{it['source']}_{it['id']}"
-        try:
-            r = llm.call(item_blocks(it) + [llm.text(EXTRACT_PROMPT.format(label=SOURCE_LABEL[it["source"]], timestamp=it["timestamp"]))],
-                         CONTEXT_RECORD, log=P["calls"], tag=f"extract:{it['id']}")
-        except llm.LLMError as e:
-            note_error(P, f"추출 실패 {it['id']}: {e}")
+        rec = cache.get(it["id"])
+        if not rec or rec["id"] in applied:
             continue
-        if r.get("dry_run"):
-            print(f"[dry-run] update:{it['id']}: claim + 기존 메모리 텍스트만 → claude CLI")
-            continue
-        rec = {"id": rid, "source": it["source"], "sample_ref": it["id"], "event_id": it["event_id"],
-               "timestamp": it["timestamp"], "timestamp_kind": it["timestamp_kind"], **r["structured"]}
-        for fx in validate(rec):
-            note_error(P, "스키마 규칙 보정: " + fx)
-        mem.add_context(rec, a.stage)
-        with P["ctx"].open("a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         claims = "\n".join(f"{i}. [{c['kind']}/{c['type']}] {c['value']} (conf {c['confidence']}, {c['evidence']})"
                            for i, c in enumerate(rec["claims"]))
         try:
-            u = llm.call([llm.text(UPDATE_PROMPT.format(memory=mem_view(mem.items()), rid=rid, claims=claims))],
+            u = llm.call([llm.text(UPDATE_PROMPT.format(memory=mem_view(mem.items()), rid=rec["id"], claims=claims))],
                          MEMORY_UPDATE, log=P["calls"], tag=f"update:{it['id']}")
             for pr in mem.apply(rec, u["structured"]["decisions"]):
                 note_error(P, "메모리 업데이트: " + pr)
+            mem.add_context(rec, a.stage)  # 업데이트까지 끝난 레코드만 '먹인 것'으로 남긴다
         except llm.LLMError as e:
             note_error(P, f"업데이트 실패 {it['id']}: {e}")
-        print(f"  {n}/{len(items)} {it['id']} ({it['event_id']}): claim {len(rec['claims'])}개, 메모리 {len(mem.items())}개")
-    if not llm.DRY_RUN:
-        print("스냅숏:", mem.snapshot(a.stage, P["snap"]))
+            continue
+        print(f"  누적 {n}/{len(items)} {it['id']} ({it['event_id']}): 메모리 {len(mem.items())}개")
+    print("스냅숏:", mem.snapshot(a.stage, P["snap"]))
 
 
 # ---------------- Step 2 ----------------
@@ -240,6 +263,35 @@ def cmd_crosscontext(a) -> None:
 
 
 # ---------------- Step 4 ----------------
+B_MAX_IMAGES = 20  # 가정: 이보다 많으면 원본을 3x3 시트(칸 512px)로 묶어 한 요청에 넣는다
+
+
+def b_sheets(items: list[dict], P: dict) -> list[dict]:
+    from PIL import Image, ImageDraw, ImageFont
+    d = P["root"] / "b_sheets"
+    d.mkdir(parents=True, exist_ok=True)
+    try:
+        font = ImageFont.truetype("arialbd.ttf", 28)
+    except OSError:
+        font = ImageFont.load_default()
+    blocks, cell = [], 512
+    for si in range(0, len(items), 9):
+        chunk = items[si: si + 9]
+        f = d / f"b_{chunk[0]['id']}_{len(items)}.jpg"
+        if not f.exists():
+            sheet = Image.new("RGB", (3 * cell, 3 * cell), "white")
+            dr = ImageDraw.Draw(sheet)
+            for i, it in enumerate(chunk):
+                with Image.open(it["item"]) as im:
+                    im = im.convert("RGB")
+                    im.thumbnail((cell - 4, cell - 4))
+                x, y = (i % 3) * cell, (i // 3) * cell
+                sheet.paste(im, (x + (cell - im.width) // 2, y + (cell - im.height) // 2))
+                dr.rectangle((x, y, x + 230, y + 36), fill="yellow")
+                dr.text((x + 4, y + 2), f"{it['id']} {it['timestamp'][:10]}", fill="black", font=font)
+            sheet.save(f, quality=85)
+        blocks.append(llm.image(f))
+    return blocks
 def context_for(a, P, mem: Memory) -> tuple[list[dict], str]:
     """조건별로 달라지는 것은 [나에 대해 알고 있는 것] 한 곳뿐이다(리뷰 3.1)."""
     if a.condition == "A":
@@ -247,7 +299,10 @@ def context_for(a, P, mem: Memory) -> tuple[list[dict], str]:
     if a.condition == "B":  # 원본 일괄: P 와 같은 범위(Stage ≤ a.stage)의 원본
         items = [it for it in load_items(Path(a.samples)) if stage_of(it) <= min(a.stage, 2)]
         items.sort(key=lambda it: it["timestamp"])
-        return [b for it in items for b in item_blocks(it)], f"(위에 원본 {len(items)}개를 그대로 붙였다. 항목 id는 대괄호 안의 값이다.)"
+        if len(items) <= B_MAX_IMAGES:
+            return [b for it in items for b in item_blocks(it)], f"(위에 원본 {len(items)}개를 그대로 붙였다. 항목 id는 대괄호 안의 값이다.)"
+        return b_sheets(items, P), (f"(위에 원본 {len(items)}개를 3x3 시트로 묶어 그대로 붙였다. 각 칸 노란 라벨이 항목 id와 날짜다. "
+                                     "한 요청에 넣을 수 있는 이미지 수 때문에 묶었다.)")
     if a.condition == "C":  # 같은 추출 결과를 누적·교차 없이 일괄
         recs = mem.contexts(min(a.stage, 2))
         return [], json.dumps([{k: r[k] for k in ("id", "source", "timestamp", "summary", "claims")} for r in recs],
@@ -384,6 +439,7 @@ def main() -> None:
     ap.add_argument("--condition", choices=["A", "B", "C", "P"])
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--continuity", action="store_true")
+    ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args()
     globals()[f"cmd_{a.cmd}"](a)
 

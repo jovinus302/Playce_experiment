@@ -3,8 +3,8 @@
 1) sheets: 후보에서 사진은 하루 최대 4장(촬영 몰린 날의 편중을 줄이려고, 가정), 스크린샷은 전부를 골라
    4x4 썸네일 시트(셀 256px, 번호 표시, EXIF 없음)로 만든다.  → samples/triage/sheet_*.jpg, index.csv
 2) classify: 시트마다 모델이 셀별로 짧은 설명·주제 태그·남의 얼굴/사적 정보 여부·개인 신호 강도를 낸다. → triage.jsonl
-3) pick: 분류표(텍스트만)를 모델에 주고, 사진 12·스크린샷 12를 고르게 한다.
-   기준: 남의 얼굴·사적 정보 제외, 개인 신호가 강한 것, 사진과 스크린샷에 걸쳐 주제가 겹치는 묶음(교차 맥락 재료),
+3) pick: 분류표(텍스트만)를 모델에 주고, 사진·스크린샷을 N_PICK(100)개씩 고르게 한다.
+   기준(12/7 '최대한 목적 달성', '100장씩'에 따라 확대): 남의 사적 정보 제외, 동행 사진 일부 허용, 개인 신호가 강한 것, 사진과 스크린샷에 걸쳐 주제가 겹치는 묶음(교차 맥락 재료),
    같은 이벤트 사진 2장 1쌍 포함. 고른 이유는 manifest 옆 pick_rationale.json 에 남긴다.
 사용: python -I exp/triage.py sheets|classify|pick samples/
 """
@@ -27,6 +27,7 @@ from prepare import lp  # noqa: E402
 
 CELL, GRID = 256, 4
 PER_DAY = 4
+N_PICK = 100  # 12/7 시헌 님: '100장씩은 골라야지'
 
 CLASSIFY = {
     "type": "object",
@@ -55,8 +56,8 @@ PICK = {
     "properties": {
         "themes": {"type": "array", "items": {"type": "object", "properties": {
             "theme": {"type": "string"}, "why": {"type": "string"}}, "required": ["theme", "why"]}},
-        "gallery": {"type": "array", "items": {"type": "string"}, "minItems": 12, "maxItems": 12},
-        "scrap": {"type": "array", "items": {"type": "string"}, "minItems": 12, "maxItems": 12},
+        "gallery": {"type": "array", "items": {"type": "string"}, "minItems": N_PICK, "maxItems": N_PICK},
+        "scrap": {"type": "array", "items": {"type": "string"}, "minItems": N_PICK, "maxItems": N_PICK},
         "same_event_pair": {"type": "array", "items": {"type": "string"}},
         "notes": {"type": "string"},
     },
@@ -146,16 +147,18 @@ def pick(out: Path) -> None:
         s = json.loads(line)
         for c in s["cells"]:
             key = (s["sheet"], c["n"])
-            if key not in idx or c["others_face"] or c["private_info"] or c["signal"] < 3:
+            if key not in idx or c["private_info"] or c["signal"] < 2:  # 12/7: 동행 얼굴은 허용(관계 맥락), 남의 사적 정보만 제외
                 continue
             r = idx[key]
             table.append({"id": f"{s['sheet']}-{c['n']}", "kind": r["kind"], "at": r["captured_at"][:16],
-                          "desc": c["desc"], "topics": c["topics"], "signal": c["signal"]})
-    print(f"후보(얼굴·사적 정보 없음, signal≥3): {len(table)}개")
-    prompt = ("아래는 한 사람의 사진·스크린샷 분류표다(다른 사람 얼굴·사적 정보가 있는 것은 이미 뺐다). "
-              "에이전트에게 먹여서 이 사람을 이해시키는 실험에 쓸 표본을 고른다. 사진 12개(gallery), 스크린샷 12개(scrap).\n"
+                          "desc": c["desc"], "topics": c["topics"], "signal": c["signal"], "others_face": c["others_face"]})
+    print(f"후보(사적 정보 없음, signal≥2): 사진 {sum(t['kind'] == 'gallery' for t in table)}, 스크린샷 {sum(t['kind'] == 'scrap' for t in table)}")
+    prompt = ("아래는 한 사람의 사진·스크린샷 분류표다(남의 사적 정보가 있는 것은 이미 뺐다. others_face 는 동행이 찍힌 것). "
+              "에이전트에게 먹여서 이 사람을 이해시키는 실험에 쓸 표본을 고른다. 사진 " + str(N_PICK) + "개(gallery), 스크린샷 " + str(N_PICK) + "개(scrap).\n"
               "- 이 사람의 관심·취향이 반복해서 드러나는 주제 2~4개를 themes 로 정하고, 각 주제가 사진과 스크린샷 양쪽에 나오게 고른다"
               "(서로 다른 소스를 이어야 보이는 것이 생기도록).\n- 주제와 무관하지만 개인 신호가 강한 것도 몇 개 섞어 편향을 줄인다.\n"
+              "- 동행이 찍힌 사진(others_face)도 관계 맥락으로 2~3장 넣는다.
+"
               "- 시기가 1~12월에 퍼지게 한다. 같은 날 같은 장소로 보이는 사진 2장을 1쌍 넣고 same_event_pair 에 적는다.\n"
               "- id 는 표의 id 그대로 쓴다.\n\n" + json.dumps(table, ensure_ascii=False))
     r = llm.call([llm.text(prompt)], PICK, log=tdir / "calls.jsonl", tag="triage:pick")
