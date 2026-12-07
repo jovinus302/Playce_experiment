@@ -74,7 +74,7 @@ def call(blocks: list[dict], schema: dict, *, log: Path, tag: str, tools: str = 
         "--no-session-persistence",
         "--json-schema", json.dumps(schema, ensure_ascii=False),
     ]
-    with tempfile.TemporaryDirectory() as cwd:  # 저장소·홈의 지침 파일이 섞이지 않게 빈 폴더에서 실행
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as cwd:  # 저장소·홈의 지침 파일이 섞이지 않게 빈 폴더에서 실행
         p = subprocess.run(cmd, input=json.dumps(msg, ensure_ascii=False) + "\n", capture_output=True,
                            text=True, encoding="utf-8", timeout=timeout, cwd=cwd)
     result, model_id = None, None

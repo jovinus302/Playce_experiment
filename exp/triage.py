@@ -157,9 +157,9 @@ def pick(out: Path) -> None:
               "에이전트에게 먹여서 이 사람을 이해시키는 실험에 쓸 표본을 고른다. 사진 " + str(N_PICK) + "개(gallery), 스크린샷 " + str(N_PICK) + "개(scrap).\n"
               "- 이 사람의 관심·취향이 반복해서 드러나는 주제 2~4개를 themes 로 정하고, 각 주제가 사진과 스크린샷 양쪽에 나오게 고른다"
               "(서로 다른 소스를 이어야 보이는 것이 생기도록).\n- 주제와 무관하지만 개인 신호가 강한 것도 몇 개 섞어 편향을 줄인다.\n"
-              "- 동행이 찍힌 사진(others_face)도 관계 맥락으로 2~3장 넣는다.
-"
-              "- 시기가 1~12월에 퍼지게 한다. 같은 날 같은 장소로 보이는 사진 2장을 1쌍 넣고 same_event_pair 에 적는다.\n"
+              "- 동행이 찍힌 사진(others_face)도 관계 맥락으로 일부 넣는다.\n"
+              "- 신호가 강한 것(signal 높은 것)을 우선한다. 시기가 1~12월에 퍼지게 한다.\n"
+              "- 같은 날 같은 장소로 보이는 사진 묶음이 여러 개 들어가도 된다(중복 근거 처리 검증용). 그중 하나를 same_event_pair 에 적는다.\n"
               "- id 는 표의 id 그대로 쓴다.\n\n" + json.dumps(table, ensure_ascii=False))
     r = llm.call([llm.text(prompt)], PICK, log=tdir / "calls.jsonl", tag="triage:pick")
     p = r["structured"]
