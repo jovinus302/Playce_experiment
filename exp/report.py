@@ -35,7 +35,7 @@ ctx = jl(R / "context.jsonl")
 calls = jl(R / "calls.jsonl")
 db = sqlite3.connect(R / "memory.db")
 acts = list(csv.DictReader(open(R / "activities.csv", encoding="utf-8-sig"))) if (R / "activities.csv").exists() else []
-done = Path("samples/resume.log").exists() and "ALLDONE" in Path("samples/resume.log").read_text("utf-8", "ignore")
+done = (R / "DONE").exists()
 
 # 선별 단계의 얼굴 판정 → 썸네일 허용 여부
 face = {}
