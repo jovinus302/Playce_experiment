@@ -301,7 +301,8 @@ def context_for(a, P, mem: Memory) -> tuple[list[dict], str]:
         items.sort(key=lambda it: it["timestamp"])
         if len(items) <= B_MAX_IMAGES:
             return [b for it in items for b in item_blocks(it)], f"(위에 원본 {len(items)}개를 그대로 붙였다. 항목 id는 대괄호 안의 값이다.)"
-        return b_sheets(items, P), (f"(위에 원본 {len(items)}개를 3x3 시트로 묶어 그대로 붙였다. 각 칸 노란 라벨이 항목 id와 날짜다. "
+        notes = [b for it in items if it["source"] == "note" for b in item_blocks(it)]
+        return b_sheets([it for it in items if it["source"] != "note"], P) + notes, (f"(위에 원본 {len(items)}개를 3x3 시트로 묶어 그대로 붙였다. 각 칸 노란 라벨이 항목 id와 날짜다. "
                                      "한 요청에 넣을 수 있는 이미지 수 때문에 묶었다.)")
     if a.condition == "C":  # 같은 추출 결과를 누적·교차 없이 일괄
         recs = mem.contexts(min(a.stage, 2))
