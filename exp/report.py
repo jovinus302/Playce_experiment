@@ -33,6 +33,18 @@ items = {x["id"]: x for x in json.loads((S / "manifest.resolved.json").read_text
 pick = json.loads((S / "pick_rationale.json").read_text("utf-8")) if (S / "pick_rationale.json").exists() else {}
 ctx = jl(R / "context.jsonl")
 calls = jl(R / "calls.jsonl")
+# 분기한 run(fork_run)이면 Stage 1까지의 호출 비용은 원래 run 에 있다: BASE_RUN 환경변수로 합친다
+import os  # noqa: E402
+BASE = os.environ.get("BASE_RUN")
+if BASE:
+    s1 = {x["id"] for x in items.values() if str(x.get("stage")) == "1"}
+    seen = set()
+    for c in jl(Path("runs") / BASE / "calls.jsonl"):
+        t = c["tag"]
+        keep = t.startswith("extract:") or t == "cross:s1" or (t.startswith("update:") and t.split(":")[1] in s1)
+        if keep and t not in seen:
+            seen.add(t)
+            calls.append(c)
 db = sqlite3.connect(R / "memory.db")
 acts = list(csv.DictReader(open(R / "activities.csv", encoding="utf-8-sig"))) if (R / "activities.csv").exists() else []
 done = (R / "DONE").exists()
@@ -135,7 +147,8 @@ def table(head, rows, cls=""):
 
 # ---------- 본문 ----------
 status = "최종" if done else "중간 (실행 중)"
-notes = (S / "report_notes.html").read_text("utf-8") if (S / "report_notes.html").exists() else "<p class='muted'>관찰 메모 없음</p>"
+nf = next((f for f in (S / f"report_notes_{RUN}.html", S / "report_notes.html") if f.exists()), None)
+notes = nf.read_text("utf-8") if nf else "<p class='muted'>관찰 메모 없음</p>"
 
 sec_data = table(["항목", "값"], [
     ["원본", "Google 포토 Takeout 2026년 (이미지 6,746, 스크린샷 462, 메모 없음)"],
