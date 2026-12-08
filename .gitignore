@@ -12,3 +12,7 @@ runs/
 __pycache__/
 .venv/
 reports/
+
+# 리뷰 페이지 생성기: 개인 데이터에서 고른 사례(활동 id, 주제 키워드)를 담고 있어 로컬에만 둔다
+exp/showcase.py
+exp/showcase_template.html
